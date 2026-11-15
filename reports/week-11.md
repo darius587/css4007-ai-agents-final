@@ -20,13 +20,24 @@ Change from the proposal: I use the official OpenAI Python SDK (with OpenRouter'
 - Description: Add OpenRouter chat CLI with config and error handling
 - Link: https://github.com/darius587/css4007-ai-agents-final/commit/e86e00e3df74f6ab718ca6f357764d2e0cac89f9
 
+## Important Commits
+
+- Commit hash: e86e00e3df74f6ab718ca6f357764d2e0cac89f9
+- Description: Add OpenRouter chat CLI with config and error handling
+- Link: https://github.com/darius587/css4007-ai-agents-final/commit/e86e00e3df74f6ab718ca6f357764d2e0cac89f9
+
+- Commit hash: c922a8b64fed6c08ce4e5a3a0d38bd4b42cbd874
+- Description: Add typed API error handling and separate LLM call function
+- Link: https://github.com/darius587/css4007-ai-agents-final/commit/c922a8b64fed6c08ce4e5a3a0d38bd4b42cbd874
+
 ## Current Functionality
 
-- The application starts with `python src\main.py`.
+- The application starts with `python src\main.py` and prints the model name.
 - The user can send free-text travel requests and receive an answer from the LLM.
 - The conversation history is kept, so follow-up requests keep their context.
-- `exit` / `quit` leave the program.
-- Errors are handled: missing or invalid configuration, authentication failure, rate limit, timeout, connection problem, other API status errors, and empty model responses. A failed request is removed from the history so the conversation stays valid.
+- Commands: `exit` / `quit` leave the program, `/reset` clears the conversation.
+- The system prompt includes the current date, so relative dates such as "next week" can be interpreted later.
+- Errors are handled by type: missing or invalid configuration, authentication failure, rate limit, timeout, connection problem, other API status errors, and empty model responses. A failed request is removed from the history so the conversation stays valid.
 
 At this stage the application is a plain chatbot. It does not use tools, state, or planning yet.
 
