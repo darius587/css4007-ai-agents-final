@@ -1,5 +1,3 @@
-from datetime import date
-
 from openai import (
     APIConnectionError,
     APIStatusError,
@@ -10,17 +8,11 @@ from openai import (
 )
 
 from config import Settings, get_settings
+from llm_json import StructuredOutputError
+from parser import check_request, parse_travel_request
+from planner import format_itinerary, generate_itinerary
 
 EXIT_COMMANDS = {"exit", "quit", "/exit", "/quit"}
-
-
-def build_system_prompt() -> str:
-    return (
-        "You are an AI Travel Planner. "
-        f"Today's date is {date.today().isoformat()}. "
-        "Help users plan trips: activities, daily schedules and budgets. "
-        "Clearly state when information is estimated or has not been verified."
-    )
 
 
 def build_client(settings: Settings) -> OpenAI:
@@ -32,15 +24,23 @@ def build_client(settings: Settings) -> OpenAI:
     )
 
 
-def ask_llm(client: OpenAI, settings: Settings, messages: list[dict]) -> str:
+def ask_llm(
+    client: OpenAI,
+    settings: Settings,
+    messages: list[dict],
+    temperature: float = 0.2,
+) -> str:
     response = client.chat.completions.create(
         model=settings.model,
         messages=messages,
-        temperature=0.7,
+        temperature=temperature,
     )
     if not response.choices:
         raise RuntimeError("The model returned no choices.")
-    return response.choices[0].message.content or ""
+    content = response.choices[0].message.content
+    if not content:
+        raise RuntimeError("The model returned an empty response.")
+    return content
 
 
 def explain_error(error: Exception) -> str:
@@ -65,13 +65,18 @@ def main() -> None:
         return
 
     client = build_client(settings)
-    system_message = {"role": "system", "content": build_system_prompt()}
-    history: list[dict] = []
+
+    def complete(messages: list[dict]) -> str:
+        return ask_llm(client, settings, messages)
+
+    # Текст незавершённого запроса: ответ на уточняющий вопрос дополняет его.
+    pending = ""
 
     print("=" * 50)
     print("AI TRAVEL PLANNER AGENT")
     print(f"Model: {settings.model}")
-    print("Type 'exit' to quit, '/reset' to start a new conversation.")
+    print("Example: Plan a 3-day trip to Istanbul, budget $500, I like history and food")
+    print("Type 'exit' to quit, '/reset' to start a new request.")
     print("=" * 50)
 
     while True:
@@ -87,25 +92,30 @@ def main() -> None:
             print("Goodbye!")
             break
         if user_input.lower() == "/reset":
-            history.clear()
-            print("Conversation reset.")
+            pending = ""
+            print("Request reset.")
             continue
 
-        history.append({"role": "user", "content": user_input})
+        text = f"{pending} {user_input}".strip()
         try:
-            answer = ask_llm(client, settings, [system_message, *history])
+            partial = parse_travel_request(complete, text)
+            request, question = check_request(partial)
+            if question:
+                pending = text
+                print(f"\nAgent: {question}")
+                continue
+            pending = ""
+            plan = generate_itinerary(complete, request)
+        except StructuredOutputError as error:
+            pending = ""
+            print(f"\n[Error] {error}")
+            continue
         except Exception as error:
-            history.pop()
+            # Сетевая/API-ошибка: pending сохраняем, можно повторить ввод.
             print(f"\n[Error] {explain_error(error)}")
             continue
 
-        if not answer:
-            history.pop()
-            print("\n[Error] The model returned an empty response.")
-            continue
-
-        history.append({"role": "assistant", "content": answer})
-        print(f"\nAgent: {answer}")
+        print("\nAgent:", format_itinerary(plan, request))
 
 
 if __name__ == "__main__":
