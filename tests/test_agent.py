@@ -3,6 +3,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from openai import OpenAIError
 
 import agent
 
@@ -11,6 +12,7 @@ from agent import (
     run_agent,
     update_state,
     validate_context,
+    build_partial_answer,
 )
 
 from config import Settings
@@ -777,3 +779,137 @@ def test_agent_empty_final_answer():
     assert state.stop_reason == (
         "empty_final_answer"
     )
+
+# =========================
+# WORKFLOW RELIABILITY
+# =========================
+
+
+def test_agent_handles_llm_error():
+
+    client = FakeClient(
+        OpenAIError("API unavailable")
+    )
+
+    answer, state = run_agent(
+        client,
+        SETTINGS,
+        "Plan a trip to Istanbul",
+        REQUEST,
+    )
+
+    assert state.status == "failed"
+    assert state.stop_reason == "llm_error"
+    assert state.iterations == 1
+    assert state.tool_calls == 0
+    assert len(state.errors) == 1
+    assert "temporarily unavailable" in answer
+
+
+def test_agent_preserves_state_after_llm_error():
+
+    client = FakeClient(
+        make_response(
+            tool_calls=[
+                make_tool_call(
+                    "estimate_cost",
+                    cost_arguments(),
+                )
+            ]
+        ),
+        OpenAIError("API unavailable"),
+    )
+
+    answer, state = run_agent(
+        client,
+        SETTINGS,
+        "Plan a trip to Istanbul",
+        REQUEST,
+    )
+
+    assert state.status == "partial"
+    assert state.stop_reason == "llm_error"
+    assert state.iterations == 2
+    assert state.tool_calls == 1
+    assert state.cost is not None
+
+
+def test_agent_tracks_iterations():
+
+    client = FakeClient(
+        make_response(
+            content="An itinerary is a travel plan."
+        )
+    )
+
+    answer, state = run_agent(
+        client,
+        SETTINGS,
+        "What is an itinerary?",
+    )
+
+    assert state.iterations == 1
+    assert state.stop_reason == "final_answer"
+
+
+def test_partial_answer_includes_places():
+
+    state = AgentState(
+        places=[
+            make_place("1", "Hagia Sophia"),
+            make_place("2", "Galata Tower"),
+        ],
+        iterations=3,
+        tool_calls=2,
+        status="partial",
+        stop_reason="llm_error",
+    )
+
+    answer = build_partial_answer(
+        state,
+        "API unavailable.",
+    )
+
+    assert "Hagia Sophia" in answer
+    assert "Galata Tower" in answer
+    assert "Iterations: 3" in answer
+    assert "Tool calls: 2" in answer
+    assert "Stop reason: llm_error" in answer
+
+
+def test_partial_answer_includes_cost():
+
+    state = AgentState(
+        cost={
+            "total_cost": 500,
+            "currency": "USD",
+        },
+        status="partial",
+        stop_reason="iteration_limit",
+    )
+
+    answer = build_partial_answer(
+        state,
+        "Iteration limit reached.",
+    )
+
+    assert "500 USD" in answer
+    assert "iteration_limit" in answer
+
+
+def test_partial_answer_without_results():
+
+    state = AgentState(
+        status="failed",
+        stop_reason="llm_error",
+    )
+
+    answer = build_partial_answer(
+        state,
+        "API unavailable.",
+    )
+
+    assert "API unavailable." in answer
+    assert "The travel plan is incomplete." in answer
+    assert "Tool calls: 0" in answer
+    assert "Places found:" not in answer

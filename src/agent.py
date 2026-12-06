@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from decimal import Decimal
 
-from openai import OpenAI
+from openai import OpenAI, OpenAIError
 
 from config import Settings
 from models import TravelRequest
@@ -31,6 +31,7 @@ class AgentState:
     cost: dict | None = None
     itinerary: dict | None = None
 
+    iterations: int = 0
     tool_calls: int = 0
     itinerary_revisions: int = 0
 
@@ -423,6 +424,58 @@ def update_state(
         if isinstance(data, dict):
             state.itinerary = data
 
+def build_partial_answer(
+    state: AgentState,
+    reason: str,
+) -> str:
+
+    lines = [
+        reason,
+        "",
+        "The travel plan is incomplete.",
+    ]
+
+    if state.places:
+        lines.append("")
+        lines.append("Places found:")
+
+        for place in state.places[:5]:
+            lines.append(
+                f"- {place.get('name', 'Unknown place')}"
+            )
+
+    if state.cost:
+        total = state.cost.get("total_cost")
+        currency = state.cost.get("currency", "")
+
+        if total is not None:
+            lines.append("")
+            lines.append(
+                f"Estimated budget allocation: "
+                f"{total} {currency}"
+            )
+
+    if state.weather:
+        lines.append("")
+        lines.append(
+            "Weather information was collected."
+        )
+
+    if state.itinerary:
+        lines.append("")
+        lines.append(
+            "Itinerary data was collected, "
+            "but the workflow did not finish."
+        )
+
+    lines.extend([
+        "",
+        f"Iterations: {state.iterations}",
+        f"Tool calls: {state.tool_calls}",
+        f"Stop reason: {state.stop_reason}",
+    ])
+
+    return "\n".join(lines)
 
 def run_agent(
     client: OpenAI,
@@ -459,18 +512,50 @@ def run_agent(
 
     for iteration in range(MAX_ITERATIONS):
 
+        state.iterations = iteration + 1
+
         print(
             f"\n[Agent] Iteration "
             f"{iteration + 1}/{MAX_ITERATIONS}"
         )
 
-        response = client.chat.completions.create(
+        try:
+            response = client.chat.completions.create(
             model=settings.model,
             messages=messages,
             tools=definitions,
             tool_choice="auto",
             temperature=0.2,
-        )
+            )
+
+        except OpenAIError as exc:
+
+            state.errors.append({
+            "tool": "llm",
+            "error_type": type(exc).__name__,
+            })
+            state.status = (
+                "partial"
+                if state.places or state.weather
+                or state.cost or state.itinerary
+                else "failed"
+            )
+
+            state.stop_reason = "llm_error"
+
+            print(
+                f"[Agent] LLM error: "
+                f"{type(exc).__name__}"
+            )
+
+            return (
+                build_partial_answer(
+                state,
+                "The AI service is temporarily unavailable. "
+                "Please try again later.",
+                ),
+                state,
+            )           
 
         if not response.choices:
 
@@ -548,8 +633,10 @@ def run_agent(
                 state.stop_reason = "tool_call_limit"
 
                 return (
-                    "The tool call limit was reached. "
-                    "The travel plan is incomplete.",
+                    build_partial_answer(
+                    state,
+                    "The tool call limit was reached.",
+                    ),
                     state,
                 )
 
@@ -682,7 +769,9 @@ def run_agent(
     state.stop_reason = "iteration_limit"
 
     return (
-        "The agent reached its iteration limit. "
-        "The travel plan is incomplete.",
+        build_partial_answer(
+            state,
+            "The agent reached its iteration limit.",
+        ),
         state,
     )

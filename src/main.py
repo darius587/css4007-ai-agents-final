@@ -124,7 +124,10 @@ def print_execution_summary(state: AgentState) -> None:
     print("=" * 50)
 
     print(f"Status: {state.status}")
+    print(f"Iterations: {state.iterations}")
     print(f"Tool calls: {state.tool_calls}")
+    print(f"Places found: {len(state.places)}")
+    print(f"Errors: {len(state.errors)}")
 
     print(
         f"Itinerary attempts: "
@@ -151,6 +154,40 @@ def print_execution_summary(state: AgentState) -> None:
                     f"     Error: "
                     f"{action['error_type']}"
                 )
+
+    print("=" * 50)
+
+
+def print_help() -> None:
+
+    print("\n" + "=" * 50)
+    print("AI TRAVEL PLANNER - HELP")
+    print("=" * 50)
+
+    print("\nRequired information:")
+    print("  - Destination")
+    print("  - Number of days")
+    print("  - Budget and currency")
+
+    print("\nOptional information:")
+    print("  - Travel dates")
+    print("  - Interests")
+
+    print("\nAvailable tools:")
+    print("  1. Search places")
+    print("  2. Get weather")
+    print("  3. Estimate cost")
+    print("  4. Optimize itinerary")
+
+    print("\nExample requests:")
+    print("  Plan a 3-day trip to Istanbul for 500 USD.")
+    print("  Plan a 5-day trip to Almaty for 200000 KZT.")
+    print("  What is an itinerary?")
+
+    print("\nAvailable commands:")
+    print("  /help  - Show help")
+    print("  /reset - Reset conversation")
+    print("  exit   - Close the application")
 
     print("=" * 50)
 
@@ -200,7 +237,7 @@ def main() -> None:
         "with a budget of 500 USD."
     )
 
-    print("\nCommands: /reset, exit")
+    print("\nCommands: /help, /reset, exit")
     print("=" * 50)
 
     while True:
@@ -221,6 +258,11 @@ def main() -> None:
 
             print("Goodbye!")
             break
+
+        if user_input.lower() == "/help":
+
+            print_help()
+            continue
 
         if user_input.lower() == "/reset":
 

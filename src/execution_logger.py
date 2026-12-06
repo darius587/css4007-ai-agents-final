@@ -45,6 +45,8 @@ def save_execution(
 
         "stop_reason": state.stop_reason,
 
+        "iterations": state.iterations,
+
         "tool_calls": state.tool_calls,
 
         "itinerary_revisions": (
